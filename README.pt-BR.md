@@ -34,11 +34,7 @@ Capturar o som interno do computador no Linux frequentemente exige configurar fe
 
 ## Capturas de Tela
 
-> *Adicione uma captura de tela da janela principal em `docs/screenshots/main-window.png` antes da publicação.*
-
-<!--
 ![Janela principal do IgnoRecorder](docs/screenshots/main-window.png)
--->
 
 ---
 

@@ -34,11 +34,7 @@ Recording audio played by the computer itself on Linux often requires configurin
 
 ## Screenshots
 
-> *Add a screenshot of the main GTK 3 window at `docs/screenshots/main-window.png` before publishing.*
-
-<!--
 ![IgnoRecorder main window](docs/screenshots/main-window.png)
--->
 
 ---
 
