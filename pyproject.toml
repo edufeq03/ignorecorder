@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ignorecorder"
+version = "1.0.0"
+description = "Lightweight Linux system audio recorder in MP3 format with native GTK 3 GUI and CLI."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Ignotec Lab" },
+]
+keywords = ["audio", "recorder", "mp3", "linux", "pulseaudio", "pipewire", "gtk", "ffmpeg"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Environment :: X11 Applications :: GTK",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio :: Capture/Recording",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/edufeq03/ignorecorder"
+Repository = "https://github.com/edufeq03/ignorecorder"
+Issues = "https://github.com/edufeq03/ignorecorder/issues"
+
+[project.scripts]
+ignorecorder = "ignorecorder.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ignorecorder = ["assets/*.png"]
