@@ -6,15 +6,21 @@ import io
 import signal
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
 from ignorecorder.errors import RecordingError, ValidationError
+from ignorecorder.files import verify_mp3_file
 from ignorecorder.recorder import AudioRecorder, build_ffmpeg_command
 
 
+def _header_only_verifier(path: Path) -> int:
+    return verify_mp3_file(path, check_stream=False)
+
+
 class FakeProcess:
-    """Minimal Popen double for testing recorder startup, stop, timeout, and failures."""
+    """Minimal Popen double for testing recorder startup, stop, timeout, concurrency, and failures."""
 
     def __init__(
         self,
@@ -25,6 +31,8 @@ class FakeProcess:
         returncode: int = 0,
         stdin_fail: bool = False,
         hang_on_wait: bool = False,
+        wait_entered_event: threading.Event | None = None,
+        release_wait_event: threading.Event | None = None,
     ) -> None:
         self.output_path = output_path
         self.write_valid_mp3 = write_valid_mp3
@@ -32,6 +40,8 @@ class FakeProcess:
         self._final_returncode = returncode
         self._stdin_fail = stdin_fail
         self._hang_on_wait = hang_on_wait
+        self._wait_entered_event = wait_entered_event
+        self._release_wait_event = release_wait_event
         self.written_stdin = bytearray()
         self.signals_received: list[int] = []
         self.killed = False
@@ -63,6 +73,10 @@ class FakeProcess:
         self.returncode = -9
 
     def wait(self, timeout: float | None = None) -> int:
+        if self._wait_entered_event is not None:
+            self._wait_entered_event.set()
+        if self._release_wait_event is not None:
+            self._release_wait_event.wait(timeout=5.0)
         if self._hang_on_wait:
             raise subprocess.TimeoutExpired(cmd="ffmpeg", timeout=timeout or 1)
         if self.output_path is not None and self.write_valid_mp3:
@@ -104,7 +118,10 @@ class TestAudioRecorder(unittest.TestCase):
             out = Path(tmp) / "ok.mp3"
             fake = FakeProcess(output_path=out, write_valid_mp3=True)
 
-            recorder = AudioRecorder(popen_factory=lambda *a, **kw: fake)
+            recorder = AudioRecorder(
+                popen_factory=lambda *a, **kw: fake,
+                verifier=_header_only_verifier,
+            )
             recorder.start(out, "alsa.monitor", bitrate="192k")
 
             self.assertTrue(recorder.is_running)
@@ -120,12 +137,63 @@ class TestAudioRecorder(unittest.TestCase):
             self.assertGreater(result.size_bytes, 0)
             self.assertFalse(recorder.has_active_session)
 
+    def test_blocks_concurrent_start_and_stop_while_finalizing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out1 = Path(tmp) / "first.mp3"
+            out2 = Path(tmp) / "second.mp3"
+            entered = threading.Event()
+            release = threading.Event()
+            fake1 = FakeProcess(
+                output_path=out1,
+                write_valid_mp3=True,
+                wait_entered_event=entered,
+                release_wait_event=release,
+            )
+            fake2 = FakeProcess(output_path=out2, write_valid_mp3=True)
+            procs = iter([fake1, fake2])
+
+            recorder = AudioRecorder(
+                popen_factory=lambda *a, **kw: next(procs),
+                verifier=_header_only_verifier,
+            )
+            recorder.start(out1, "alsa.monitor")
+
+            stop_result = {}
+            def _stop_worker() -> None:
+                stop_result["res"] = recorder.stop()
+
+            thread = threading.Thread(target=_stop_worker)
+            thread.start()
+            self.assertTrue(entered.wait(timeout=2.0))
+
+            # While stop() is still finalizing, session must stay locked.
+            self.assertTrue(recorder.is_stopping)
+            self.assertTrue(recorder.has_active_session)
+            with self.assertRaises(RecordingError):
+                recorder.start(out2, "alsa.monitor")
+            with self.assertRaises(RecordingError):
+                recorder.stop()
+
+            release.set()
+            thread.join(timeout=2.0)
+
+            self.assertFalse(recorder.has_active_session)
+            self.assertIn("res", stop_result)
+
+            # Once finalized, a new session can start normally.
+            recorder.start(out2, "alsa.monitor")
+            result2 = recorder.stop()
+            self.assertEqual(result2.output_path, out2.resolve())
+
     def test_stop_falls_back_to_sigint_when_stdin_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "fallback.mp3"
             fake = FakeProcess(output_path=out, write_valid_mp3=True, stdin_fail=True)
 
-            recorder = AudioRecorder(popen_factory=lambda *a, **kw: fake)
+            recorder = AudioRecorder(
+                popen_factory=lambda *a, **kw: fake,
+                verifier=_header_only_verifier,
+            )
             recorder.start(out, "alsa.monitor")
             result = recorder.stop()
 
@@ -142,13 +210,17 @@ class TestAudioRecorder(unittest.TestCase):
                 stderr_bytes=b"pulse: Connection refused\n",
             )
 
-            recorder = AudioRecorder(popen_factory=lambda *a, **kw: fake)
+            recorder = AudioRecorder(
+                popen_factory=lambda *a, **kw: fake,
+                verifier=_header_only_verifier,
+            )
             recorder.start(out, "alsa.monitor")
 
             with self.assertRaises(RecordingError) as ctx:
                 recorder.stop(timeout=0.01)
 
             self.assertTrue(fake.killed)
+            self.assertFalse(recorder.has_active_session)
             self.assertIn("pulse: Connection refused", str(ctx.exception))
 
     def test_start_raises_when_ffmpeg_binary_missing(self) -> None:

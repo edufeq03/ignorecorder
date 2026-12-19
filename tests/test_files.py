@@ -102,9 +102,20 @@ class TestMp3Integrity(unittest.TestCase):
             with self.assertRaises(RecordingError):
                 verify_mp3_file(corrupt)
 
+    @unittest.skipUnless(shutil.which("ffprobe"), "ffprobe not installed")
+    def test_verify_mp3_file_rejects_fake_id3_header_with_corrupt_stream(self) -> None:
+        """Header-only spoofed MP3 files must fail real ffprobe stream verification."""
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_mp3 = Path(tmp) / "fake.mp3"
+            fake_mp3.write_bytes(b"ID3\x04\x00\x00" + b"\x00" * 512)
+
+            with self.assertRaises(RecordingError) as ctx:
+                verify_mp3_file(fake_mp3)
+            self.assertIn("integrity", str(ctx.exception).lower())
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
     def test_verify_real_synthetic_mp3_generated_by_ffmpeg(self) -> None:
-        """Generate a genuine 1-second silent MP3 via FFmpeg lavfi without audio hardware."""
+        """Generate a genuine 1-second MP3 via FFmpeg lavfi without audio hardware."""
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "synthetic.mp3"
             res = subprocess.run(
@@ -125,7 +136,7 @@ class TestMp3Integrity(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, msg=res.stderr)
 
-            size = verify_mp3_file(out)
+            size = verify_mp3_file(out, check_stream=True)
             self.assertGreater(size, 1000)
             self.assertTrue(probe_mp3_with_ffprobe(out))
 

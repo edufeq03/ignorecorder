@@ -128,28 +128,12 @@ def has_valid_mp3_header(data: bytes) -> bool:
     return False
 
 
-def verify_mp3_file(path: Path) -> int:
-    """Verify that the recorded MP3 file exists, is non-empty, and has valid MP3 structure."""
-    if not path.exists():
-        raise RecordingError(f"Output file was not created: {path}")
+def probe_mp3_with_ffprobe(path: Path, timeout: float = 5.0) -> bool:
+    """Verify MP3 stream codec and duration using ffprobe when available in PATH.
 
-    size = path.stat().st_size
-    if size <= 0:
-        raise RecordingError("Recorded MP3 file is empty (0 bytes).")
-
-    try:
-        header = path.read_bytes()[:16]
-    except OSError as exc:
-        raise RecordingError(f"Could not read recorded file '{path}': {exc}") from exc
-
-    if not has_valid_mp3_header(header):
-        raise RecordingError("Output file does not appear to be a valid MP3 stream.")
-
-    return size
-
-
-def probe_mp3_with_ffprobe(path: Path) -> bool:
-    """Optional deeper validation using ffprobe when available in PATH."""
+    Returns True when ffprobe confirms a valid MP3 audio stream with positive duration,
+    or when ffprobe is not installed (allowing header-based fallback).
+    """
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
         return True
@@ -160,18 +144,57 @@ def probe_mp3_with_ffprobe(path: Path) -> bool:
                 ffprobe,
                 "-v", "error",
                 "-select_streams", "a:0",
-                "-show_entries", "stream=codec_name",
+                "-show_entries", "stream=codec_name:format=duration",
                 "-of", "default=noprint_wrappers=1:nokey=1",
                 str(path),
             ],
             capture_output=True,
             text=True,
-            timeout=5,
+            timeout=timeout,
             check=False,
         )
-        return res.returncode == 0 and res.stdout.strip() == "mp3"
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+    if res.returncode != 0:
+        return False
+
+    lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+    if len(lines) < 2 or lines[0] != "mp3":
+        return False
+
+    try:
+        duration = float(lines[1])
+    except ValueError:
+        return False
+
+    return duration > 0.0
+
+
+def verify_mp3_file(path: Path, *, check_stream: bool = True) -> int:
+    """Verify that the recorded MP3 file exists, is non-empty, and has valid MP3 integrity."""
+    if not path.exists():
+        raise RecordingError(f"Output file was not created: {path}")
+
+    size = path.stat().st_size
+    if size <= 0:
+        raise RecordingError("Recorded MP3 file is empty (0 bytes).")
+
+    try:
+        with path.open("rb") as handle:
+            header = handle.read(16)
+    except OSError as exc:
+        raise RecordingError(f"Could not read recorded file '{path}': {exc}") from exc
+
+    if not has_valid_mp3_header(header):
+        raise RecordingError("Output file does not appear to be a valid MP3 stream.")
+
+    if check_stream and not probe_mp3_with_ffprobe(path):
+        raise RecordingError(
+            "Recorded MP3 file failed stream integrity verification (invalid or truncated audio)."
+        )
+
+    return size
 
 
 def format_file_size(size_bytes: int) -> str:

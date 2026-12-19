@@ -20,7 +20,7 @@ from ignorecorder.config import (
     validate_bitrate,
     validate_duration,
 )
-from ignorecorder.errors import IgnoRecorderError
+from ignorecorder.errors import IgnoRecorderError, ValidationError
 from ignorecorder.files import format_file_size, resolve_cli_output_path
 from ignorecorder.recorder import AudioRecorder
 
@@ -60,11 +60,34 @@ def build_parser() -> argparse.ArgumentParser:
         help="PulseAudio/PipeWire source name (auto-detected if omitted).",
     )
     parser.add_argument(
+        "-f", "--force",
+        action="store_true",
+        help="Overwrite existing output file without asking (CLI mode).",
+    )
+    parser.add_argument(
         "--list-devices",
         action="store_true",
         help="List available audio sources and exit.",
     )
     return parser
+
+
+def confirm_cli_overwrite(output_path: Path, *, force: bool = False) -> bool:
+    """Confirm overwriting an existing file in CLI mode unless --force is set."""
+    if force or not output_path.exists():
+        return True
+
+    if not sys.stdin.isatty():
+        raise ValidationError(
+            f"Output file '{output_path}' already exists. Pass '--force' to overwrite."
+        )
+
+    try:
+        answer = input(f"File '{output_path}' already exists. Overwrite? [y/N]: ")
+    except EOFError:
+        return False
+
+    return answer.strip().lower() in {"y", "yes"}
 
 
 def print_audio_sources() -> None:
@@ -139,7 +162,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        check_system_dependencies(check_ffmpeg_support=False)
+        check_system_dependencies(check_ffmpeg_support=not args.list_devices)
 
         if args.list_devices:
             print_audio_sources()
@@ -156,6 +179,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         duration = validate_duration(args.duration)
         device = args.device or get_default_monitor()
         output_path = resolve_cli_output_path(args.output, create_dir=True)
+
+        if not confirm_cli_overwrite(output_path, force=args.force):
+            print("Recording canceled. Use '--force' to overwrite existing files.", file=sys.stderr)
+            return 1
 
         return run_cli_recording(
             output_path=output_path,

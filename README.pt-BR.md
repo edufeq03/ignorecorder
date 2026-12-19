@@ -123,7 +123,7 @@ Gravar áudio do sistema pelo terminal até apertar `Ctrl+C`:
 ignorecorder --cli
 ```
 
-Gravar por 30 segundos em um arquivo específico com qualidade de 320 kbps:
+Gravar por 30 segundos em um arquivo específico com qualidade de 320 kbps (use `-f/--force` para sobrescrever um arquivo existente sem confirmação):
 ```bash
 ignorecorder -d 30 -b 320k -o ~/Music/trecho.mp3
 ```

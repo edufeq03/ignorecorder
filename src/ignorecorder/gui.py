@@ -72,6 +72,7 @@ def launch_gui() -> None:
             self.recorder = AudioRecorder()
             self.timer_id: int | None = None
             self.is_stopping = False
+            self.close_after_stop = False
             self.settings = load_settings()
 
             self.connect("delete-event", self.on_close_window)
@@ -418,6 +419,11 @@ def launch_gui() -> None:
             error: str | None,
         ) -> bool:
             self.is_stopping = False
+            if self.close_after_stop:
+                self.destroy()
+                Gtk.main_quit()
+                return False
+
             self.btn_record.set_sensitive(True)
             self.btn_record.set_label("●  Start Recording")
 
@@ -437,14 +443,17 @@ def launch_gui() -> None:
             return False
 
         def on_close_window(self, *_args) -> bool:
+            if self.recorder.has_active_session or self.is_stopping:
+                self.close_after_stop = True
+                self._set_status("Finalizing and saving MP3 before closing...")
+                if not self.is_stopping:
+                    self.stop_recording()
+                # Keep the window alive until the background stop worker completes.
+                return True
+
             if self.timer_id is not None:
                 GLib.source_remove(self.timer_id)
                 self.timer_id = None
-            if self.recorder.has_active_session and not self.is_stopping:
-                try:
-                    self.recorder.stop()
-                except IgnoRecorderError:
-                    pass
             Gtk.main_quit()
             return False
 

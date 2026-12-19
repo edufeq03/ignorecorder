@@ -123,7 +123,7 @@ Record system audio interactively until `Ctrl+C`:
 ignorecorder --cli
 ```
 
-Record for 30 seconds to a specific MP3 file at 320 kbps:
+Record for 30 seconds to a specific MP3 file at 320 kbps (add `-f/--force` to overwrite an existing file without prompting):
 ```bash
 ignorecorder -d 30 -b 320k -o ~/Music/sample.mp3
 ```

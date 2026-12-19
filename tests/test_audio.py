@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from ignorecorder.audio import (
     AudioSource,
+    check_ffmpeg_capabilities,
     check_system_dependencies,
     get_default_monitor,
     list_audio_sources,
@@ -51,6 +52,28 @@ class TestAudioDiscovery(unittest.TestCase):
             with self.assertRaises(DependencyError) as ctx:
                 check_system_dependencies()
             self.assertIn("ffmpeg", str(ctx.exception))
+
+    def test_check_ffmpeg_capabilities_missing_pulse(self) -> None:
+        def fake_run(cmd, **_kwargs):
+            if "-devices" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout=" DE alsa\n", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout=" A....D libmp3lame\n", stderr="")
+
+        with patch("ignorecorder.audio.subprocess.run", side_effect=fake_run):
+            with self.assertRaises(DependencyError) as ctx:
+                check_ffmpeg_capabilities()
+            self.assertIn("pulse", str(ctx.exception).lower())
+
+    def test_check_ffmpeg_capabilities_missing_libmp3lame(self) -> None:
+        def fake_run(cmd, **_kwargs):
+            if "-devices" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout=" DE pulse\n", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout=" A....D aac\n", stderr="")
+
+        with patch("ignorecorder.audio.subprocess.run", side_effect=fake_run):
+            with self.assertRaises(DependencyError) as ctx:
+                check_ffmpeg_capabilities()
+            self.assertIn("libmp3lame", str(ctx.exception))
 
     def test_list_audio_sources_backend_failure(self) -> None:
         err = subprocess.CalledProcessError(1, ["pactl"], stderr="Connection refused")
